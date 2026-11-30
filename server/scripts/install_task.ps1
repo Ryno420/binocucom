@@ -1,9 +1,9 @@
 # Registers the "Binocucom Server" scheduled task: runs the launcher at logon for the
-# current user, in the interactive session (so C:\Binocucom is visible), with no time limit.
+# current user, in the interactive session (so G:\My Drive is visible), with no time limit.
 # Re-run after editing run_server.ps1: it re-copies the launcher to %LOCALAPPDATA%\Binocucom.
 #
-#   powershell -ExecutionPolicy Bypass -File "C:\Binocucom\server\scripts\install_task.ps1"
-#   powershell -ExecutionPolicy Bypass -File "C:\Binocucom\server\scripts\install_task.ps1" -Uninstall
+#   powershell -ExecutionPolicy Bypass -File "G:\My Drive\Binocucom\server\scripts\install_task.ps1"
+#   powershell -ExecutionPolicy Bypass -File "G:\My Drive\Binocucom\server\scripts\install_task.ps1" -Uninstall
 param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 
@@ -40,6 +40,6 @@ $settings  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero)
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
     -Settings $settings -Force `
-    -Description 'Binocucom phone bridge (127.0.0.1:4545, published by tailscale serve). Source: C:\Binocucom\server' | Out-Null
+    -Description 'Binocucom phone bridge (127.0.0.1:4545, published by tailscale serve). Source: G:\My Drive\Binocucom\server' | Out-Null
 
 Write-Host "Registered '$taskName' for $user. Start it now with: Start-ScheduledTask -TaskName '$taskName'"

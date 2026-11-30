@@ -1,3 +1,3 @@
-"""Binocucom PC bridge server."""
+﻿"""Binocucom PC bridge server."""
 
-__version__ = "0.6.0"
+__version__ = "0.9.0"

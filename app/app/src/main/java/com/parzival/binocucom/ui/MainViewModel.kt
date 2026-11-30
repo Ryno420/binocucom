@@ -12,11 +12,14 @@ import com.parzival.binocucom.data.ProjectRepository
 import com.parzival.binocucom.data.db.OutboxEntity
 import com.parzival.binocucom.data.db.ProjectEntity
 import com.parzival.binocucom.data.net.ApiResult
+import com.parzival.binocucom.data.net.ApproveResult
 import com.parzival.binocucom.data.net.BinocucomApi
+import com.parzival.binocucom.data.net.DropDetailResult
 import com.parzival.binocucom.data.prefs.ConnectionStore
 import com.parzival.binocucom.data.prefs.LastProjectStore
 import com.parzival.binocucom.outbox.OutboxRepository
 import com.parzival.binocucom.outbox.OutboxScheduler
+import com.parzival.binocucom.pairing.BrowserSignin
 import com.parzival.binocucom.pairing.Pairing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -37,7 +40,23 @@ sealed interface ServerStatus {
     data class Problem(val message: String) : ServerStatus
 }
 
+/** Settings > Sign in a browser. */
+sealed interface BrowserSigninStatus {
+    data object Working : BrowserSigninStatus
+    data class Approved(val browser: String) : BrowserSigninStatus
+    data class Failed(val message: String) : BrowserSigninStatus
+}
+
+/** A voice note's words, as far as the two-pane Activity screen has got with them. */
+sealed interface TranscriptText {
+    data object Loading : TranscriptText
+    data class Ready(val text: String) : TranscriptText
+    /** Why there's nothing to read yet. Worth asking again later. */
+    data class Missing(val reason: String) : TranscriptText
+}
+
 data class UiState(
+    val browserSignin: BrowserSigninStatus? = null,
     val serverUrl: String? = null,
     val status: ServerStatus = ServerStatus.Checking,
     val projects: List<ProjectEntity> = emptyList(),
@@ -46,6 +65,8 @@ data class UiState(
     val pairingError: String? = null,
     /** Drop id -> transcription status, for voice notes the PC knows about. */
     val transcripts: Map<String, String> = emptyMap(),
+    /** Drop id -> the words, for drops opened on the two-pane Activity screen. */
+    val transcriptTexts: Map<String, TranscriptText> = emptyMap(),
 )
 
 class MainViewModel(
@@ -63,6 +84,8 @@ class MainViewModel(
         val selectedProjectId: String? = null,
         val pairingError: String? = null,
         val transcripts: Map<String, String> = emptyMap(),
+        val transcriptTexts: Map<String, TranscriptText> = emptyMap(),
+        val browserSignin: BrowserSigninStatus? = null,
     )
 
     private val local = MutableStateFlow(Local(selectedProjectId = lastProject.projectId))
@@ -82,6 +105,8 @@ class MainViewModel(
                 ?: projects.firstOrNull()?.id,
             pairingError = l.pairingError,
             transcripts = l.transcripts,
+            transcriptTexts = l.transcriptTexts,
+            browserSignin = l.browserSignin,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
 
@@ -100,6 +125,7 @@ class MainViewModel(
                 if (serverChanged) {
                     refreshJob?.cancelAndJoin()
                     repository.clear()
+                    local.update { it.copy(transcriptTexts = emptyMap()) }
                 }
                 refresh()
             }
@@ -148,6 +174,32 @@ class MainViewModel(
     /** Picks up a project chosen in the share sheet. */
     fun reloadSelectedProject() = local.update { it.copy(selectedProjectId = lastProject.projectId) }
 
+    /** Fetches a voice note's words from the PC. Once they've arrived they're kept until the app closes. */
+    fun loadTranscript(dropId: String) {
+        val current = connection ?: return
+        val known = local.value.transcriptTexts[dropId]
+        if (known == TranscriptText.Loading || known is TranscriptText.Ready) return
+        setTranscript(dropId, TranscriptText.Loading)
+        viewModelScope.launch {
+            val answer = when (val result = api.dropDetail(current, dropId)) {
+                is DropDetailResult.Failed -> TranscriptText.Missing(result.message)
+                is DropDetailResult.Found -> result.detail.transcript()?.let { TranscriptText.Ready(it) }
+                    ?: TranscriptText.Missing(noWordsReason(result.detail.transcriptionStatus))
+            }
+            // Paired with another PC meanwhile: that answer belongs to the old one.
+            if (connection == current) setTranscript(dropId, answer)
+        }
+    }
+
+    private fun setTranscript(dropId: String, value: TranscriptText) =
+        local.update { it.copy(transcriptTexts = it.transcriptTexts + (dropId to value)) }
+
+    private fun noWordsReason(status: String?): String = if (status == "done") {
+        "The PC finished the transcript but can't find its file. Drive may still be syncing."
+    } else {
+        transcriptStatusText(status ?: "pending")
+    }
+
     fun retryDrop(id: String) {
         viewModelScope.launch { outbox.retry(id) }
     }
@@ -191,6 +243,31 @@ class MainViewModel(
 
     /** Pairing QR payload for this phone's connection, or null if not paired. Contains the token. */
     fun pairingQrPayload(): String? = connection?.let(Pairing::toQr)
+
+    /** Approves the browser showing this code (typed, or scanned from its QR). Unlock first: see Settings. */
+    fun approveBrowser(raw: String) {
+        val code = BrowserSignin.parseCode(raw)
+        val current = connection
+        when {
+            code == null -> setBrowserSignin(BrowserSigninStatus.Failed("That isn't a sign-in code. It looks like ABCD-EFGH."))
+            current == null -> setBrowserSignin(BrowserSigninStatus.Failed("Pair with the PC first."))
+            else -> {
+                setBrowserSignin(BrowserSigninStatus.Working)
+                viewModelScope.launch {
+                    setBrowserSignin(
+                        when (val result = api.approveBrowser(current, code)) {
+                            is ApproveResult.Approved -> BrowserSigninStatus.Approved(result.browser)
+                            is ApproveResult.Failed -> BrowserSigninStatus.Failed(result.message)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun reportBrowserSigninError(message: String) = setBrowserSignin(BrowserSigninStatus.Failed(message))
+
+    private fun setBrowserSignin(status: BrowserSigninStatus?) = local.update { it.copy(browserSignin = status) }
 
     fun unpair() {
         local.update { it.copy(pairingError = null) }

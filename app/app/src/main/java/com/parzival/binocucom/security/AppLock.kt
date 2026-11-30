@@ -67,7 +67,7 @@ object DeviceAuth {
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            // Android 8-10 isn't a target here; keep those builds usable rather than locked out.
+            // Android 8-10 isn't one of the target phones; keep those builds usable rather than locked out.
             onSuccess()
             return
         }

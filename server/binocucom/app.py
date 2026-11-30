@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
@@ -14,8 +16,8 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from . import __version__, builds, remote
-from .auth import TokenStore, check_token, check_ws_token, require_token
+from . import __version__, builds, remote, viewer, web
+from .auth import TokenStore, check_token, check_ws_token, require_token, via_web
 from .config import ServerConfig, load_config, state_dir
 from .drops import (
     MAX_FILES,
@@ -135,6 +137,8 @@ def create_app(config: ServerConfig | None = None, state: Path | None = None,
             if not isinstance(meta_raw, str):
                 return _error(422, "bad_meta", "missing 'meta' field")
             meta = parse_meta(meta_raw)
+            if via_web(request):
+                meta = replace(meta, source="binocucom-web")
 
             uploads: list[Upload] = []
             for item in form.getlist("files"):
@@ -179,6 +183,35 @@ def create_app(config: ServerConfig | None = None, state: Path | None = None,
             raise DropError(404, "unknown_project", f"no project '{project}'")
         return {"drops": [recent_item(r) for r in ledger.recent(project, limit)]}
 
+    def stored_drop(drop_id: str):
+        """The ledger row for a stored drop whose project is still configured and mounted."""
+        try:
+            drop_id = str(uuid.UUID(drop_id))
+        except ValueError:
+            raise DropError(404, "unknown_drop", "no such drop") from None
+        row = ledger.get(drop_id)
+        if row is None or row.status != "stored":
+            raise DropError(404, "unknown_drop", "no such drop")
+        project = config.get(row.project)
+        if project is None:
+            raise DropError(404, "unknown_project", f"project '{row.project}' isn't on the PC's list any more")
+        if not project.is_mounted():
+            raise DropError(503, "drive_not_ready", f"project '{project.id}' isn't available right now")
+        return row
+
+    @app.get("/drops/{drop_id}", dependencies=[Depends(require_token)])
+    def drop_detail(drop_id: str) -> dict:
+        return viewer.detail(stored_drop(drop_id))
+
+    @app.get("/drops/{drop_id}/files/{name}", dependencies=[Depends(require_token)])
+    def drop_file(drop_id: str, name: str) -> FileResponse:
+        found = viewer.attachment(stored_drop(drop_id), name)
+        if found is None:
+            raise DropError(404, "unknown_file", "that file isn't part of this drop, or it was moved or deleted")
+        path, media, disposition = found
+        return FileResponse(path, media_type=media, filename=path.name, content_disposition_type=disposition,
+                            headers={"Cache-Control": "private, no-cache"})
+
     @app.websocket("/remote/ws")
     async def remote_ws(websocket: WebSocket) -> None:
         if not check_ws_token(websocket):
@@ -222,4 +255,5 @@ def create_app(config: ServerConfig | None = None, state: Path | None = None,
             remote.release_held(mouse_driver, held)
             log.info("remote control session ended")
 
+    web.install(app, tokens)  # last: it mounts the browser page at /
     return app

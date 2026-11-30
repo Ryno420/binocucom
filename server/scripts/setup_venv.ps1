@@ -1,6 +1,6 @@
 # Creates/updates the server venv OFF Drive: %LOCALAPPDATA%\BinocucomBuild\venv
 # and makes that venv write all bytecode to %LOCALAPPDATA%\BinocucomBuild\pycache.
-# Usage (from anywhere):  powershell -ExecutionPolicy Bypass -File "C:\Binocucom\server\scripts\setup_venv.ps1"
+# Usage (from anywhere):  powershell -ExecutionPolicy Bypass -File "G:\My Drive\Binocucom\server\scripts\setup_venv.ps1"
 $ErrorActionPreference = 'Stop'
 
 $server    = Split-Path -Parent $PSScriptRoot

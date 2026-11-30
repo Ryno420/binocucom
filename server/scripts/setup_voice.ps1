@@ -3,7 +3,7 @@
 # large-v3-turbo model from Hugging Face (about 1.5 GB). Everything lands in %LOCALAPPDATA%\BinocucomBuild.
 #
 # Run from a normal PowerShell window (not inside the Claude app, which redirects new AppData folders):
-#   powershell -ExecutionPolicy Bypass -File "C:\Binocucom\server\scripts\setup_voice.ps1"
+#   powershell -ExecutionPolicy Bypass -File "G:\My Drive\Binocucom\server\scripts\setup_voice.ps1"
 $ErrorActionPreference = 'Stop'
 
 $server    = Split-Path -Parent $PSScriptRoot

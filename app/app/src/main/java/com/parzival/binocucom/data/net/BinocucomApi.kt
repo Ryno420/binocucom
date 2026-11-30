@@ -15,6 +15,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -36,6 +37,34 @@ class BinocucomApi(
 
     suspend fun builds(connection: Connection): ApiResult<BuildsDto> =
         get(connection, "/builds", BuildsDto.serializer())
+
+    /** One stored drop read back from the PC (GET /drops/{id}, server 0.9.0 and up). */
+    suspend fun dropDetail(connection: Connection, id: String): DropDetailResult = withContext(dispatcher) {
+        val url = connection.url.toHttpUrl().newBuilder().addPathSegment("drops").addPathSegment(id).build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer ${connection.token}").build()
+        try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body.string()
+                when {
+                    response.isSuccessful -> try {
+                        DropDetailResult.Found(json.decodeFromString(DropDetailDto.serializer(), text))
+                    } catch (_: IllegalArgumentException) {
+                        DropDetailResult.Failed(ApiResult.BadResponse.message)
+                    }
+                    response.code == 401 -> DropDetailResult.Failed(ApiResult.Unauthorized.message)
+                    // A 404 without our JSON error means the route isn't there: the server is older.
+                    response.code == 404 && errorMessage(text) == null -> DropDetailResult.Failed(
+                        "The PC server is too old to send transcripts here. Restart or update it.",
+                    )
+                    else -> DropDetailResult.Failed(
+                        errorMessage(text) ?: "The PC answered with error ${response.code}.",
+                    )
+                }
+            }
+        } catch (_: IOException) {
+            DropDetailResult.Failed(ApiResult.Unreachable.message)
+        }
+    }
 
     /** Streams an APK into [target]. Nothing is left there unless the whole file arrived. */
     suspend fun download(
@@ -123,6 +152,35 @@ class BinocucomApi(
                 SendResult.TryLater(ApiResult.Unreachable.message, noAnswer = true)
             }
         }
+
+    /** Approves the browser showing [code] on Binocucom's web page (POST /web/pair/approve). */
+    suspend fun approveBrowser(connection: Connection, code: String): ApproveResult = withContext(dispatcher) {
+        val body = json.encodeToString(ApproveRequestDto.serializer(), ApproveRequestDto(code))
+            .toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url(connection.url + "/web/pair/approve")
+            .header("Authorization", "Bearer ${connection.token}")
+            .post(body)
+            .build()
+        try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body.string()
+                when {
+                    response.isSuccessful -> try {
+                        ApproveResult.Approved(json.decodeFromString(ApproveResponseDto.serializer(), text).browser)
+                    } catch (_: IllegalArgumentException) {
+                        ApproveResult.Failed(ApiResult.BadResponse.message)
+                    }
+                    response.code == 401 -> ApproveResult.Failed(ApiResult.Unauthorized.message)
+                    response.code == 404 && errorMessage(text) == null ->
+                        ApproveResult.Failed("The PC doesn't know browser sign-in yet. Update the server.")
+                    else -> ApproveResult.Failed(errorMessage(text) ?: "The PC answered with error ${response.code}.")
+                }
+            }
+        } catch (_: IOException) {
+            ApproveResult.Failed(ApiResult.Unreachable.message)
+        }
+    }
 
     /** Only a receipt naming this drop counts as stored; any other 200 page does not. */
     private fun receipt(body: String, dropId: String): SendResult {

@@ -8,7 +8,7 @@ import org.junit.Test
 
 class PairingTest {
     private val token = "A1b2_C3d4-".repeat(4) + "xyz"
-    private val url = "https://your-pc.your-tailnet.ts.net"
+    private val url = "https://parzival.tailffc233.ts.net"
 
     private fun qr(url: String = this.url, token: String = this.token, v: Int = 1) =
         """{"v":$v,"url":"$url","token":"$token"}"""
@@ -39,16 +39,16 @@ class PairingTest {
     @Test
     fun onlyTailscaleHttpsInReleaseBuilds() {
         for (bad in listOf(
-            "http://your-pc.your-tailnet.ts.net",
-            "https://192.0.2.10",
-            "http://100.64.0.10:4545",
+            "http://parzival.tailffc233.ts.net",
+            "https://192.168.1.10",
+            "http://100.64.0.11:4545",
             "https://example.com",
             "https://evil.ts.net.example.com",
-            "https://user:pw@your-pc.your-tailnet.ts.net",
+            "https://user:pw@parzival.tailffc233.ts.net",
             "$url/some/path",
             "$url?x=1",
             "http://127.0.0.1:4546",
-            "your-pc.your-tailnet.ts.net",
+            "parzival.tailffc233.ts.net",
         )) {
             assertNull(bad, Pairing.normalizeUrl(bad, allowLocalHttp = false))
         }
@@ -57,7 +57,7 @@ class PairingTest {
     @Test
     fun debugBuildsMayAlsoUseLoopbackHttpOnly() {
         assertEquals("http://127.0.0.1:4546", Pairing.normalizeUrl("http://127.0.0.1:4546", allowLocalHttp = true))
-        assertNull(Pairing.normalizeUrl("http://192.0.2.10:4545", allowLocalHttp = true))
+        assertNull(Pairing.normalizeUrl("http://192.168.1.10:4545", allowLocalHttp = true))
         assertNull(Pairing.normalizeUrl("http://10.0.2.2:4545", allowLocalHttp = true))
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,7 @@ enum class CaptureAction(val label: String, val icon: ImageVector) {
 
 private const val HOME_BUILDS = 3
 private const val HOME_DROPS = 3
+private const val HOME_DROPS_TWO_PANE = 8
 
 /** The front door: capture in one tap, then what's new from the PC and what was sent lately. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,95 +69,137 @@ fun HomeScreen(
     onSeeBuilds: () -> Unit,
     onSeeActivity: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Tablet landscape: capture on the left; builds and more of the recent drops on the right. */
+    twoPane: Boolean = false,
+    /** Two panes only: a tapped drop opens on Activity. */
+    onOpenDrop: (String) -> Unit = {},
+) {
+    val capture: @Composable () -> Unit = {
+        CaptureSection(status, draft, waiting, onCapture, onContinueDraft, onPair)
+    }
+    val news: @Composable () -> Unit = {
+        SectionHeader("Latest builds", onSeeBuilds)
+        builds.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        val projects = groupBuilds(builds.builds).let { if (twoPane) it else it.take(HOME_BUILDS) }
+        if (projects.isEmpty()) {
+            if (builds.loading) {
+                Text(
+                    "Loading builds...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                EmptyStateCard(
+                    message = builds.listError ?: "Builds exported on your PC will appear here ready to install.",
+                    actionLabel = "Refresh",
+                    onAction = onRefresh,
+                )
+            }
+        }
+        projects.forEach { project ->
+            BuildRow(project.projectName, project.current, builds, onInstall)
+        }
+
+        SectionHeader("Recent drops", onSeeActivity)
+        if (drops.isEmpty()) {
+            EmptyStateCard(
+                message = "Capture a note, voice memo, or photo to send it to your PC.",
+                actionLabel = "New note",
+                onAction = { onCapture(CaptureAction.Note) },
+            )
+        }
+        drops.take(if (twoPane) HOME_DROPS_TWO_PANE else HOME_DROPS).forEach { drop ->
+            DropLine(drop, showTime = twoPane) { if (twoPane) onOpenDrop(drop.id) else onSeeActivity() }
+        }
+    }
+
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier) {
+        if (twoPane) {
+            Row(Modifier.fillMaxSize()) {
+                HomePane(Modifier.weight(0.4f), PaddingValues(start = 16.dp, top = 16.dp, end = 8.dp, bottom = 16.dp)) {
+                    capture()
+                }
+                HomePane(Modifier.weight(0.6f), PaddingValues(start = 8.dp, top = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                    news()
+                }
+            }
+        } else {
+            HomePane(Modifier.fillMaxWidth(), PaddingValues(16.dp)) {
+                capture()
+                news()
+            }
+        }
+    }
+}
+
+/** One scrolling column of Home. */
+@Composable
+private fun HomePane(modifier: Modifier, padding: PaddingValues, content: @Composable () -> Unit) {
+    Column(
+        modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(padding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { content() }
+}
+
+/** The capture tiles, with whatever needs saying about the PC, the draft and the queue. */
+@Composable
+private fun CaptureSection(
+    status: ServerStatus,
+    draft: DraftState,
+    waiting: Int,
+    onCapture: (CaptureAction) -> Unit,
+    onContinueDraft: () -> Unit,
+    onPair: () -> Unit,
 ) {
     val feedback = LocalFeedback.current
     val view = LocalView.current
 
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (status == ServerStatus.NotPaired) {
-                StatusCard(status)
-                Button(onClick = onPair, shape = CircleShape) { Text("Pair with PC") }
-            } else if (status is ServerStatus.Problem) {
-                StatusCard(status)
-            }
+    if (status == ServerStatus.NotPaired) {
+        StatusCard(status)
+        Button(onClick = onPair, shape = CircleShape) { Text("Pair with PC") }
+    } else if (status is ServerStatus.Problem) {
+        StatusCard(status)
+    }
 
-            CaptureAction.entries.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pair.forEach { action ->
-                        CaptureTile(
-                            action = action,
-                            onClick = {
-                                feedback?.play(FeedbackCue.Tap, view)
-                                onCapture(action)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+    CaptureAction.entries.chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            pair.forEach { action ->
+                CaptureTile(
+                    action = action,
+                    onClick = {
+                        feedback?.play(FeedbackCue.Tap, view)
+                        onCapture(action)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
-            if (draft.text.isNotBlank() || draft.files.isNotEmpty()) {
-                DuskClickableCard(onClick = onContinueDraft, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Unsent draft", style = MaterialTheme.typography.titleSmall)
-                        val files = when (draft.files.size) {
-                            0 -> ""
-                            1 -> "1 file"
-                            else -> "${draft.files.size} files"
-                        }
-                        Text(
-                            listOf(draft.text.trim(), files).filter { it.isNotEmpty() }.joinToString("  |  "),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+        }
+    }
+    if (draft.text.isNotBlank() || draft.files.isNotEmpty()) {
+        DuskClickableCard(onClick = onContinueDraft, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Unsent draft", style = MaterialTheme.typography.titleSmall)
+                val files = when (draft.files.size) {
+                    0 -> ""
+                    1 -> "1 file"
+                    else -> "${draft.files.size} files"
                 }
-            }
-            if (waiting > 0) {
                 Text(
-                    if (waiting == 1) "1 drop waiting to send" else "$waiting drops waiting to send",
+                    listOf(draft.text.trim(), files).filter { it.isNotEmpty() }.joinToString("  |  "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            SectionHeader("Latest builds", onSeeBuilds)
-            builds.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            val projects = groupBuilds(builds.builds).take(HOME_BUILDS)
-            if (projects.isEmpty()) {
-                if (builds.loading) {
-                    Text(
-                        "Loading builds...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    EmptyStateCard(
-                        message = builds.listError ?: "Builds exported on your PC will appear here ready to install.",
-                        actionLabel = "Refresh",
-                        onAction = onRefresh,
-                    )
-                }
-            }
-            projects.forEach { project ->
-                BuildRow(project.projectName, project.current, builds, onInstall)
-            }
-
-            SectionHeader("Recent drops", onSeeActivity)
-            if (drops.isEmpty()) {
-                EmptyStateCard(
-                    message = "Capture a note, voice memo, or photo to send it to your PC.",
-                    actionLabel = "New note",
-                    onAction = { onCapture(CaptureAction.Note) },
-                )
-            }
-            drops.take(HOME_DROPS).forEach { drop -> DropLine(drop, onSeeActivity) }
         }
+    }
+    if (waiting > 0) {
+        Text(
+            if (waiting == 1) "1 drop waiting to send" else "$waiting drops waiting to send",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -237,13 +281,13 @@ private fun BuildRow(name: String, build: BuildDto, state: BuildsState, onInstal
 }
 
 @Composable
-private fun DropLine(drop: OutboxEntity, onClick: () -> Unit) {
+private fun DropLine(drop: OutboxEntity, showTime: Boolean, onClick: () -> Unit) {
     DuskClickableCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(summary(drop), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    drop.projectName,
+                    if (showTime) "${drop.projectName}  -  ${timeAgo(drop)}" else drop.projectName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

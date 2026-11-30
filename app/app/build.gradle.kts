@@ -18,8 +18,8 @@ android {
         applicationId = "com.parzival.binocucom"
         minSdk = 26
         targetSdk = 37
-        versionCode = 24
-        versionName = "0.24"
+        versionCode = 29
+        versionName = "0.29"
     }
 
     signingConfigs {
@@ -85,6 +85,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.play.services.code.scanner)
+    implementation(libs.mlkit.digital.ink)
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)

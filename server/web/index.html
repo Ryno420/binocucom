@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#02070C">
+<title>Binocucom</title>
+<!-- Icons come from the app's launcher art: art/make_web_icons.ps1 -->
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Binocucom web page. Talks to the same API as the phone (server/API.md). Strict CSP: no inline
+     script or style here, everything lives in app.js / app.css. -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#drop">
+      <span id="status-dot" class="dot" aria-hidden="true"></span>
+      <span>Binocucom</span>
+    </a>
+    <nav id="tabs" class="tabs" aria-label="Sections" hidden>
+      <a href="#drop" data-view="drop">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 17v3h16v-3"/></svg>
+        <span>Drop</span></a>
+      <a href="#builds" data-view="builds">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10"/></svg>
+        <span>Builds</span></a>
+      <a href="#activity" data-view="activity">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+        <span>Activity</span></a>
+      <a href="#settings" data-view="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg>
+        <span>Settings</span></a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <p id="booting" class="muted center">Connecting to the PC...</p>
+
+  <!-- Sign in ----------------------------------------------------------------------------------- -->
+  <section id="view-signin" class="view narrow" hidden>
+    <div class="card">
+      <h1>Sign in with your phone</h1>
+      <div id="pair-start" class="stack">
+        <p class="muted">Get a code here, then approve it in Binocucom on your phone. Nothing to copy.</p>
+        <button id="pair-button" type="button" class="btn primary wide">Show sign-in code</button>
+      </div>
+      <div id="pair-waiting" class="stack" hidden>
+        <p>On your phone: <strong>Binocucom &gt; Settings &gt; Sign in a browser</strong>, then
+           <strong>Scan browser QR</strong>, or type the code.</p>
+        <div class="pair-box">
+          <img id="pair-qr" alt="Sign-in QR code" width="200" height="200">
+          <div>
+            <p id="pair-code" class="code"></p>
+            <p class="muted small"><span class="spinner" aria-hidden="true"></span> Waiting for your phone.
+               The code runs out in 5 minutes.</p>
+            <button id="pair-cancel" type="button" class="btn ghost">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <p id="pair-error" class="error" role="alert" hidden></p>
+    </div>
+
+    <details class="card fold">
+      <summary>Use the token instead</summary>
+      <form id="token-form" class="stack">
+        <label for="token">Token</label>
+        <input id="token" type="password" autocomplete="off" spellcheck="false" required>
+        <button type="submit" class="btn">Sign in</button>
+        <p class="muted small">Get the token on the PC: open PowerShell and run<br>
+          <code>Get-Content "$env:LOCALAPPDATA\Binocucom\token" | Set-Clipboard</code><br>then paste it here.</p>
+        <p id="token-error" class="error" role="alert" hidden></p>
+      </form>
+    </details>
+  </section>
+
+  <!-- Drop -------------------------------------------------------------------------------------- -->
+  <section id="view-drop" class="view" hidden>
+    <form id="drop-form" class="card stack" novalidate>
+      <div class="row-between">
+        <h1>New drop</h1>
+        <span class="muted small">Ctrl+Enter sends</span>
+      </div>
+
+      <fieldset>
+        <legend>Project</legend>
+        <div id="project-pills" class="pills"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Type</legend>
+        <div id="type-pills" class="pills">
+          <button type="button" class="pill" data-type="note">Note</button>
+          <button type="button" class="pill" data-type="bug">Bug</button>
+          <button type="button" class="pill" data-type="idea">Idea</button>
+          <button type="button" class="pill" data-type="ref">Ref</button>
+          <button type="button" class="pill" data-type="link">Link</button>
+        </div>
+      </fieldset>
+
+      <label for="drop-text" class="sr-only">Text</label>
+      <textarea id="drop-text" rows="7" placeholder="What's on your mind? Paste a link, describe the bug, dump the idea."></textarea>
+
+      <div class="field">
+        <label for="drop-tags">Tags <span class="muted small">(optional, separate with spaces or commas)</span></label>
+        <input id="drop-tags" type="text" autocomplete="off" spellcheck="false" placeholder="ui audio level-3">
+        <p id="tags-error" class="error small" hidden></p>
+      </div>
+
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v4h16v-4"/></svg>
+        <p>Drag files here, paste a screenshot, or
+          <label for="file-input" class="linklike">choose files</label></p>
+        <p class="muted small">Up to 10 files, 100 MB total: png jpg webp gif m4a mp4 pdf txt zip</p>
+        <input id="file-input" type="file" multiple
+               accept=".png,.jpg,.jpeg,.webp,.gif,.m4a,.mp4,.pdf,.txt,.zip" class="sr-only">
+      </div>
+      <ul id="file-list" class="file-list"></ul>
+      <label id="transcribe-row" class="check" hidden>
+        <input id="drop-transcribe" type="checkbox"> Transcribe the .m4a audio on the PC
+      </label>
+
+      <p id="drop-error" class="error" role="alert" hidden></p>
+      <div class="row-end">
+        <button id="drop-clear" type="button" class="btn ghost">Clear</button>
+        <button id="drop-send" type="submit" class="btn primary">Drop it</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Builds ------------------------------------------------------------------------------------ -->
+  <section id="view-builds" class="view" hidden>
+    <div class="row-between head">
+      <h1>Builds</h1>
+      <button id="builds-refresh" type="button" class="btn ghost">Refresh</button>
+    </div>
+    <div id="builds-list" class="stack"></div>
+  </section>
+
+  <!-- Activity ---------------------------------------------------------------------------------- -->
+  <section id="view-activity" class="view" hidden>
+    <div class="row-between head">
+      <h1>Activity</h1>
+      <div class="row">
+        <label for="activity-project" class="sr-only">Project</label>
+        <select id="activity-project"><option value="">All projects</option></select>
+        <button id="activity-refresh" type="button" class="btn ghost">Refresh</button>
+      </div>
+    </div>
+    <ul id="activity-list" class="card list"></ul>
+  </section>
+
+  <!-- Settings ---------------------------------------------------------------------------------- -->
+  <section id="view-settings" class="view narrow" hidden>
+    <h1 class="head">Settings</h1>
+    <div class="card stack">
+      <h2>The PC</h2>
+      <dl class="facts">
+        <dt>Address</dt><dd id="set-address"></dd>
+        <dt>Speech to text</dt><dd id="set-whisper"></dd>
+        <dt>Waiting transcripts</dt><dd id="set-waiting"></dd>
+      </dl>
+      <h3>Projects</h3>
+      <ul id="set-projects" class="plain"></ul>
+    </div>
+    <div class="card stack">
+      <h2>This browser</h2>
+      <p class="muted">Signed in for 30 days. To sign in another computer, open this address there and
+        approve it on your phone.</p>
+      <p class="muted small">Lost a laptop? Rotating the token on the PC signs out every browser
+        (and the phones need pairing again).</p>
+      <div><button id="signout" type="button" class="btn">Sign out</button></div>
+    </div>
+    <div class="card stack">
+      <h2>Control the PC</h2>
+      <p class="muted">Mouse and keyboard stay on the phone. For the full screen, use Chrome Remote Desktop.</p>
+      <div><a class="btn" href="https://remotedesktop.google.com/access" target="_blank" rel="noopener noreferrer">Open Chrome Remote Desktop</a></div>
+    </div>
+    <p class="version">
+      <span id="set-version"></span>
+      <svg class="cross" viewBox="0 0 10 14" aria-label="Cross" role="img"><path d="M4,0h2v3.5h4v2h-4v8.5h-2v-8.5h-4v-2h4z"/></svg>
+    </p>
+  </section>
+</main>
+
+<dialog id="drop-dialog" class="drop-dialog" aria-labelledby="dd-title">
+  <div class="dd-head">
+    <div class="dd-heading">
+      <h2 id="dd-title"></h2>
+      <p id="dd-meta" class="muted small"></p>
+    </div>
+    <button id="dd-close" type="button" class="btn ghost" aria-label="Close">Close</button>
+  </div>
+  <div id="dd-body" class="dd-body"></div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

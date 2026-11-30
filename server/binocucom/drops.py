@@ -68,6 +68,7 @@ class DropMeta:
     tags: list[str]
     text: str
     transcribe: bool = False
+    source: str = "binocucom-phone"  # set by the server (never by the client): phone or web
 
 
 @dataclass(frozen=True)
@@ -186,7 +187,7 @@ def render_markdown(meta: DropMeta, project_id: str, usage: str | None, received
         lines.append(f"usage: {usage}")
     if transcription_status:
         lines.append(f"transcription_status: {transcription_status}")
-    lines.append("source: binocucom-phone")
+    lines.append(f"source: {meta.source}")
     lines.append("---")
 
     sections = []
@@ -331,6 +332,7 @@ def store_drop(config: ServerConfig, ledger: Ledger, meta: DropMeta, uploads: li
                 "usage": project.default_usage,
                 "original_names": originals,
                 "audio": [att_names[i] for i in audio],
+                "source": meta.source,
             }
         ledger.begin(meta.client_drop_id, project.id, md_path, att_paths, response, response["received_at"], job)
 
@@ -394,7 +396,8 @@ def publish_voice(ledger: Ledger, drop_id: str, transcript: str | None, status: 
 
         job = row.job
         meta = DropMeta(drop_id, row.project, datetime.fromisoformat(job["created"]),
-                        job["type"], job["tags"], job["text"], True)
+                        job["type"], job["tags"], job["text"], True,
+                        job.get("source", "binocucom-phone"))  # jobs from before 0.7.0 have none
         names = [p.name for p in row.attachment_paths]
         later = transcript_name(row.md_path.name)
         published = row.md_published or _exists_in_inbox_or_done(inbox, row.md_path.name)
@@ -413,7 +416,7 @@ def publish_voice(ledger: Ledger, drop_id: str, transcript: str | None, status: 
                 f"transcript_of: {_yaml_str(row.md_path.name)}",
                 f"audio: {_yaml_list(job['audio'])}",
                 f"transcription_status: {status}",
-                "source: binocucom-phone",
+                f"source: {meta.source}",
                 "---",
             ])
             _write_md(inbox, drop_id, inbox / later, f"{header}\n\n{body}\n")

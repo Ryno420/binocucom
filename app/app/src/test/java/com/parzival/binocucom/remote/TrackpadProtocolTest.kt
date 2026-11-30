@@ -10,7 +10,7 @@ import org.junit.Test
 class TrackpadProtocolTest {
     @Test
     fun buildsWebsocketUrlFromHttpsAndHttp() {
-        assertEquals("wss://your-pc.your-tailnet.ts.net/remote/ws", trackpadWsUrl("https://your-pc.your-tailnet.ts.net/"))
+        assertEquals("wss://parzival.tailffc233.ts.net/remote/ws", trackpadWsUrl("https://parzival.tailffc233.ts.net/"))
         assertEquals("ws://127.0.0.1:4545/remote/ws", trackpadWsUrl("http://127.0.0.1:4545"))
     }
 

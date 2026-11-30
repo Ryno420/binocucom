@@ -2,10 +2,10 @@
 # install_task.ps1 copies it to %LOCALAPPDATA%\Binocucom\run_server.ps1, because the
 # scheduled task starts at logon, before Google Drive has mounted G:.
 #
-# Waits for C:\Binocucom\server\main.py, then runs serve.py (127.0.0.1:4545)
+# Waits for G:\My Drive\Binocucom\server\main.py, then runs serve.py (127.0.0.1:4545)
 # from the off-Drive venv, restarting it whenever it exits. One launcher at a time.
 param(
-    [string]$ServerDir = 'C:\Binocucom\server'
+    [string]$ServerDir = 'G:\My Drive\Binocucom\server'
 )
 $ErrorActionPreference = 'Continue'
 

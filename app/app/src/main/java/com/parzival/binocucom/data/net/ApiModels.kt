@@ -53,6 +53,35 @@ data class RecentDropDto(
     @SerialName("transcription_status") val transcriptionStatus: String? = null,
 )
 
+/** The parts of GET /drops/{id} the phone doesn't already have: what the PC heard in a voice note. */
+@Serializable
+data class DropDetailDto(
+    @SerialName("client_drop_id") val clientDropId: String,
+    @SerialName("transcription_status") val transcriptionStatus: String? = null,
+    /** The body of the drop's .md on the PC. */
+    val text: String = "",
+    /** The body of the .transcript.md, when the words arrived after the .md was written. */
+    @SerialName("late_transcript") val lateTranscript: String? = null,
+) {
+    /**
+     * The words under the "## Transcript" heading, from the late file if there is one, else from the end
+     * of the drop's own text. Empty if the PC heard no speech; null if there's no transcript.
+     */
+    fun transcript(): String? = listOfNotNull(lateTranscript, text).firstNotNullOfOrNull { body ->
+        // The heading is a line of its own after a blank line, or the very first line.
+        val padded = "\n\n" + body.replace("\r\n", "\n") + "\n"
+        val at = padded.lastIndexOf(TRANSCRIPT_HEADING)
+        if (at < 0) null else padded.substring(at + TRANSCRIPT_HEADING.length).trim()
+    }
+}
+
+private const val TRANSCRIPT_HEADING = "\n\n## Transcript\n"
+
+sealed interface DropDetailResult {
+    data class Found(val detail: DropDetailDto) : DropDetailResult
+    data class Failed(val message: String) : DropDetailResult
+}
+
 @Serializable
 data class BuildsDto(val builds: List<BuildDto>)
 
@@ -67,6 +96,18 @@ data class BuildDto(
     val modified: String,
     val sha256: String? = null,
 )
+
+@Serializable
+data class ApproveRequestDto(val code: String)
+
+@Serializable
+data class ApproveResponseDto(val approved: Boolean, val browser: String)
+
+sealed interface ApproveResult {
+    /** @param browser a rough label like "Chrome on Linux", from the browser's own User-Agent. */
+    data class Approved(val browser: String) : ApproveResult
+    data class Failed(val message: String) : ApproveResult
+}
 
 /** What the outbox should do with a drop, decided by the status code (server/API.md). */
 sealed interface SendResult {

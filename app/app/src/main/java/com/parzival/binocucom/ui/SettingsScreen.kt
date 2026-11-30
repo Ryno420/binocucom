@@ -10,6 +10,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import com.parzival.binocucom.pairing.BrowserSignin
 import com.parzival.binocucom.pairing.PairingQr
 import com.parzival.binocucom.security.DeviceAuth
 import com.parzival.binocucom.security.findActivity
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -59,7 +61,7 @@ import com.parzival.binocucom.BuildConfig
 import com.parzival.binocucom.R
 import com.parzival.binocucom.sound.FeedbackCue
 
-private const val DEFAULT_URL = "https://your-pc.your-tailnet.ts.net"
+private const val DEFAULT_URL = "https://parzival.tailffc233.ts.net"
 
 @Composable
 fun SettingsScreen(
@@ -70,7 +72,11 @@ fun SettingsScreen(
     onTest: () -> Unit,
     onUnpair: () -> Unit,
     pairingQrPayload: () -> String?,
+    onApproveBrowser: (String) -> Unit,
+    onBrowserSigninError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Tablet landscape: the pairing cards on the left, the rest on the right. */
+    twoColumns: Boolean = false,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -85,6 +91,8 @@ fun SettingsScreen(
     var shownQr by remember { mutableStateOf<String?>(null) }
     var qrError by remember { mutableStateOf<String?>(null) }
     val lockPrefs = remember(context) { (context.applicationContext as? BinocucomApp)?.lockPrefs }
+    // Held here, not in its card, so a typed code survives the card changing columns when a tablet turns.
+    var browserCode by rememberSaveable { mutableStateOf("") }
 
     shownQr?.let { payload -> PairingQrDialog(payload, onDismiss = { shownQr = null }) }
 
@@ -94,32 +102,50 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier.imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        StatusCard(state.status)
-        state.pairingError?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    val pairingCards: @Composable () -> Unit = {
+        // Once paired, signing in a browser is the everyday job here, so it goes first.
+        if (state.serverUrl != null) {
+            BrowserSigninCard(
+                serverUrl = state.serverUrl,
+                status = state.browserSignin,
+                code = browserCode,
+                onCodeChange = { browserCode = it },
+                onApprove = onApproveBrowser,
+                onError = onBrowserSigninError,
+            )
         }
 
         DuskCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Pair with PC", style = MaterialTheme.typography.titleMedium)
-                Button(
-                    onClick = {
-                        val options = GmsBarcodeScannerOptions.Builder()
-                            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                            .build()
-                        GmsBarcodeScanning.getClient(context, options).startScan()
-                            .addOnSuccessListener { code -> onScanned(code.rawValue.orEmpty()) }
-                            .addOnFailureListener {
-                                onScanError("The scanner isn't available right now. Try again, or paste the token.")
+                val scanPairing = {
+                    val options = GmsBarcodeScannerOptions.Builder()
+                        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                        .build()
+                    GmsBarcodeScanning.getClient(context, options).startScan()
+                        .addOnSuccessListener { code ->
+                            val raw = code.rawValue.orEmpty()
+                            // A browser's sign-in QR scanned here by mistake: approve it anyway.
+                            if (BrowserSignin.isBrowserQr(raw) && state.serverUrl != null) {
+                                approveWithUnlock(context, raw, onApproveBrowser, onBrowserSigninError)
+                            } else {
+                                onScanned(raw)
                             }
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Scan QR code") }
+                        }
+                        .addOnFailureListener {
+                            onScanError("The scanner isn't available right now. Try again, or paste the token.")
+                        }
+                    Unit
+                }
+                if (state.serverUrl == null) {
+                    Button(onClick = scanPairing, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                        Text("Scan QR code")
+                    }
+                } else {
+                    OutlinedButton(onClick = scanPairing, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                        Text("Scan PC pairing QR")
+                    }
+                }
 
                 Text(
                     "Or enter it by hand:",
@@ -153,7 +179,9 @@ fun SettingsScreen(
                 ) { Text("Save") }
             }
         }
+    }
 
+    val otherCards: @Composable () -> Unit = {
         if (state.serverUrl != null) {
             DuskCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,6 +257,26 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    Column(
+        modifier.imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StatusCard(state.status)
+        state.pairingError?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+
+        if (twoColumns) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { pairingCards() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { otherCards() }
+            }
+        } else {
+            pairingCards()
+            otherCards()
+        }
 
         VersionRow()
     }
@@ -251,6 +299,105 @@ private fun ToggleRow(
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** Phone unlock first, then approve: the approved browser gets drops and builds. */
+private fun approveWithUnlock(
+    context: android.content.Context,
+    raw: String,
+    onApprove: (String) -> Unit,
+    onError: (String) -> Unit,
+    onApproved: () -> Unit = {},
+) {
+    val activity = context.findActivity() ?: return
+    DeviceAuth.authenticate(
+        activity = activity,
+        title = "Sign in a browser",
+        subtitle = "That browser gets your drops and builds. Confirm it's you.",
+        onSuccess = {
+            onApprove(raw)
+            onApproved()
+        },
+        onFailure = onError,
+    )
+}
+
+/**
+ * Signs a computer's browser in to Binocucom's web page: scan the QR it shows, or type its code.
+ * Approving gives that browser drops, builds and activity, so the phone's unlock comes first.
+ */
+@Composable
+private fun BrowserSigninCard(
+    serverUrl: String,
+    status: BrowserSigninStatus?,
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onApprove: (String) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val context = LocalContext.current
+
+    fun unlockThenApprove(raw: String) = approveWithUnlock(context, raw, onApprove, onError) { onCodeChange("") }
+
+    DuskCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Sign in a browser", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "On the computer, open $serverUrl and pick Show sign-in code. Only approve a code you can see " +
+                    "on your own screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = {
+                    val options = GmsBarcodeScannerOptions.Builder()
+                        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                        .build()
+                    GmsBarcodeScanning.getClient(context, options).startScan()
+                        .addOnSuccessListener { scanned -> unlockThenApprove(scanned.rawValue.orEmpty()) }
+                        .addOnFailureListener { onError("The scanner isn't available right now. Type the code instead.") }
+                },
+                enabled = status != BrowserSigninStatus.Working,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Scan browser QR") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { onCodeChange(it.take(20)) },
+                    label = { Text("Or type the code") },
+                    placeholder = { Text("ABCD-EFGH") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = { unlockThenApprove(code) },
+                    enabled = code.isNotBlank() && status != BrowserSigninStatus.Working,
+                    shape = CircleShape,
+                ) { Text("Approve") }
+            }
+            when (status) {
+                null -> Unit
+                BrowserSigninStatus.Working -> Text("Approving...", style = MaterialTheme.typography.bodySmall)
+                is BrowserSigninStatus.Approved -> Text(
+                    "Signed in: ${status.browser}. It should open in a couple of seconds.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                is BrowserSigninStatus.Failed -> Text(
+                    status.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
     }
 }
 
