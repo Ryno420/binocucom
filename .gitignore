@@ -1,0 +1,24 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+captures/
+*.apk
+*.aab
+
+# Machine and secret files
+local.properties
+*.jks
+*.keystore
+keystore/
+server/projects.json
+.env
+
+# Python
+__pycache__/
+.pytest_cache/
+*.pyc
+venv/
+.venv/

@@ -1,0 +1,21 @@
+{
+  "public_url": "https://your-pc.your-tailnet.ts.net",
+  "projects": [
+    {
+      "id": "mygame",
+      "name": "My Game",
+      "root": "C:\\Projects\\My Game",
+      "inbox": "inbox",
+      "builds": "builds",
+      "default_usage": null
+    },
+    {
+      "id": "notes",
+      "name": "General notes",
+      "root": "C:\\Projects\\Notes",
+      "inbox": "inbox",
+      "builds": null,
+      "default_usage": "reference-only"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# M0 server deps. Whisper deps arrive in M2 (requirements-voice.txt).
+fastapi>=0.115
+uvicorn>=0.32
+websockets>=14.0
+qrcode>=8.0
+# Starlette's multipart/form-data parser (documented FastAPI/Starlette dependency), for POST /drops
+python-multipart>=0.0.20
+# tests
+pytest>=8.3
+httpx>=0.28

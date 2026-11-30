@@ -1,0 +1,6 @@
+# Voice transcription (M2). Large: the two NVIDIA wheels are about 1.2 GB together.
+# Install with scripts/setup_voice.ps1, which also fetches the speech model (about 1.5 GB).
+faster-whisper==1.2.1
+# CUDA 12 libraries for the GPU (newest releases that ship Windows wheels).
+nvidia-cublas-cu12==12.9.2.10; sys_platform == "win32"
+nvidia-cudnn-cu12>=9.5; sys_platform == "win32"
